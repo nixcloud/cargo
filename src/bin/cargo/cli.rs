@@ -97,16 +97,17 @@ pub fn main(gctx: &mut GlobalContext) -> CliResult {
         )?;
         super::init_git();
 
-        println!("❄❄❄  nixcloud edition ❄❄❄");
-        println!("This is an unofficial fork of Cargo — not endorsed by the Rust Project.");
-        println!("Support me: Consider a star at https://github.com/nixcloud/cargo/stargazers");
-        println!("Support you: File issues at: https://github.com/nixcloud/cargo/issues/");
+        // on stderr: stdout is the output of the command (cargo metadata, --message-format=json, cargo run)
+        eprintln!("❄❄❄  nixcloud edition ❄❄❄");
+        eprintln!("This is an unofficial fork of Cargo — not endorsed by the Rust Project.");
+        eprintln!("Support me: Consider a star at https://github.com/nixcloud/cargo/stargazers");
+        eprintln!("Support you: File issues at: https://github.com/nixcloud/cargo/issues/");
         match gctx.backend()? {
             BuildBackend::Legacy => {
-                println!("\x1b[35mUsing 'legacy' backend to build crates\x1b[0m");
+                eprintln!("\x1b[35mUsing 'legacy' backend to build crates\x1b[0m");
             }
             BuildBackend::Nix => {
-                println!("\x1b[35mUsing 'nix' backend to build crates\x1b[0m");
+                eprintln!("\x1b[35mUsing 'nix' backend to build crates\x1b[0m");
             }
         };
         exec.exec(gctx, subcommand_args)?;
