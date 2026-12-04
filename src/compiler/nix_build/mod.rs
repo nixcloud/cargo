@@ -625,7 +625,7 @@ impl<'a, 'gctx> NixBuildRunner {
         deps: &Dependencies,
         nix_derivations_dir: &Filesystem,
         symlinked_targets: &mut Vec<SymlinkedTargets>,
-        requested_profile: &str,
+        _requested_profile: &str,
         src: &String,
     ) -> CargoResult<()> {
         // println!("unit.target: {:?}", unit.target);
@@ -706,12 +706,14 @@ impl<'a, 'gctx> NixBuildRunner {
         let mut append: Vec<String> = vec![];
 
         if is_root && crate_build_type(&unit) == CrateBuildType::BinBuild {
-            // instead of using fn link_targets() or fn link_or_copy() we built the names on the fly
-            let meta = build_runner.files().metadata(&unit);
-            let hash: String = meta.unit_id().to_string();
-            let crate_name: String = unit.target.crate_name().to_string();
-            let binary_name: String = unit.target.name().to_string(); // could also be binary_filename(), see manifest.rs
-            let crate_name_with_hash = format!("{}-{}", crate_name, hash);
+            // $out/bin/<name>: the file rustc wrote, `<name>-<hash>` or `<name>-<hash>.wasm` (wasm32)
+            let binary_name: String = unit.target.name().to_string();
+            let file = build_runner
+                .outputs(unit)?
+                .iter()
+                .find(|o| o.flavor == FileFlavor::Normal)
+                .and_then(|o| o.path.file_name().map(|f| f.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| format!("{}-{}", unit.target.crate_name(), build_runner.files().metadata(&unit).unit_id()));
             phases.push("installPhase");
             append.push(
                 format!(
@@ -721,90 +723,47 @@ impl<'a, 'gctx> NixBuildRunner {
                         ln -s $out/{} $out/bin/{}
                       '';
                 "#},
-                    crate_name_with_hash, binary_name
+                    file, binary_name
                 )
                 .to_string()
                 .indentation(4),
             );
-            let attribute_name = create_nix_name(
-                unit,
-                build_runner,
-                NixNameMode::AttributeName,
-                false,
-            );
-            symlinked_targets.push(SymlinkedTargets {
-                attribute_name: attribute_name.clone(),
-                script: format!(
-                    indoc! {
-                    r#"
-                      rm -f "$1"/{}/{}
-                      ln -s ${{{}}}/bin/{} "$1"/{}/
-                    "#},
-                    requested_profile,
-                    binary_name,
-                    attribute_name,
-                    binary_name,
-                    requested_profile,
-                )
-                .to_string()
-            });
-        } else if is_root && crate_build_type(&unit) == CrateBuildType::LibBuild {
-            // Support for [lib] only crates
-            let meta = build_runner.files().metadata(&unit);
-            let hash: String = meta.unit_id().to_string();
-            let name: String = unit.target.name().to_string();
-
-            let attribute_name = create_nix_name(
-                unit,
-                build_runner,
-                NixNameMode::AttributeName,
-                false,
-            );
-
-            // List the extensions and their prefixes. Adjust "lib" if needed.
-            let exts = [("rlib", "lib"), ("so", "lib"), ("a", "lib"), ("rmeta", "lib"), ("d", "lib")];
-
-            // Build the body of the script.
-            let mut script_body = String::new();
-            for (ext, prefix) in exts.iter() {
-                let src_name = format!("{prefix}{name}-{hash}.{ext}");
-                let dst_name = format!("{prefix}{name}.{ext}");
-                script_body.push_str(&format!(
-                    indoc! {
-                    r#"
-                        if [[ -f "${{{}}}/{}" ]]; then
-                          ln -fs ${{{}}}/{} "$1"/{}/{}
-                        fi
-                    "#},
-                    attribute_name, src_name, attribute_name, src_name, requested_profile, dst_name
-                ));
-            }
-
-            symlinked_targets.push(SymlinkedTargets {
-                attribute_name: attribute_name.clone(),
-                script: script_body,
-            });
-        } else if is_root
-            && matches!(crate_build_type(&unit), CrateBuildType::TestBuild | CrateBuildType::ExampleBuild)
+        }
+        if is_root
+            && matches!(
+                crate_build_type(&unit),
+                CrateBuildType::BinBuild | CrateBuildType::LibBuild | CrateBuildType::TestBuild | CrateBuildType::ExampleBuild
+            )
         {
-            // where cargo expects them: `cargo test` runs the test harnesses from target/<profile>/deps, examples
-            // are in target/<profile>/examples
+            // the links legacy mode writes, from the paths cargo computes (`OutputFile`): with the triple directory of
+            // a --target build (target/wasm32-unknown-unknown/debug/app.wasm), the platform's prefix and extension
+            // (cdylib: libfoo.so, foo.wasm; staticlib: libfoo.a), without the hash. The file in the unit's output has
+            // the name rustc wrote in deps/. Tests have no `hardlink`: `cargo test` runs them from deps/
             let attribute_name = create_nix_name(unit, build_runner, NixNameMode::AttributeName, false);
             let target_dir = workspace.target_dir().into_path_unlocked();
+            let is_test_or_example =
+                matches!(crate_build_type(&unit), CrateBuildType::TestBuild | CrateBuildType::ExampleBuild);
             let mut script = String::new();
-            for output in build_runner.outputs(unit)?.iter().filter(|o| o.flavor == FileFlavor::Normal) {
+            for output in build_runner.outputs(unit)?.iter() {
+                let dst = match (&output.hardlink, is_test_or_example) {
+                    (Some(link), _) => link,
+                    (None, true) if output.flavor == FileFlavor::Normal => &output.path,
+                    (None, _) => continue,
+                };
+                let Ok(dst) = dst.strip_prefix(&target_dir) else { continue };
                 let file = output.path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-                let dst = output.bin_dst().strip_prefix(&target_dir)?;
                 let parent = dst.parent().unwrap_or(Path::new(""));
                 script.push_str(&format!(
                     indoc! {r#"
-                        mkdir -p "$1/{}"
-                        ln -sfn ${{{}}}/{} "$1/{}"
+                        if [ -e ${{{attr}}}/{file} ]; then
+                          mkdir -p "$1/{parent}"
+                          ln -sfn ${{{attr}}}/{file} "$1/{dst}"
+                        fi
                     "#},
-                    parent.display(),
-                    attribute_name,
-                    file,
-                    dst.display(),
+                    attr = attribute_name,
+                    file = file,
+                    parent = parent.display(),
+                    dst = dst.display(),
                 ));
             }
             symlinked_targets.push(SymlinkedTargets { attribute_name, script });
@@ -861,4 +820,62 @@ fn relative_nix_path(from: &std::path::Path, to: &std::path::Path) -> CargoResul
         r if r.starts_with("..") => r.to_string(),
         r => format!("./{r}"),
     })
+}
+
+/// `--message-format=json`: what the job queue writes in legacy mode, which doesn't run in nix mode. A
+/// `compiler-artifact` per root unit, with the files `create-symlinks` linked into the target directory (trunk and
+/// wasm-pack read the `.wasm` from it), and `build-finished`. Not yet: the units of dependencies and the rustc
+/// diagnostics (`compiler-message`).
+pub fn emit_json_messages(build_runner: &BuildRunner<'_, '_>, success: bool) -> CargoResult<()> {
+    use crate::util::machine_message::{self, Message};
+    use cargo_util_schemas::manifest::TomlDebugInfo;
+
+    if !build_runner.bcx.build_config.emit_json() {
+        return Ok(());
+    }
+    let mut messages = Vec::new();
+    if success {
+        for unit in build_runner.bcx.roots.iter() {
+            let outputs = build_runner.outputs(unit)?;
+            // like legacy mode: the link in the target directory, or the file in deps/ if there is none (tests)
+            let filenames: Vec<PathBuf> =
+                outputs.iter().map(|o| o.bin_dst().clone()).filter(|p| p.exists()).collect();
+            let executable = (unit.mode.generates_executable() && (unit.target.is_executable() || unit.mode.is_any_test()))
+                .then(|| outputs.iter().find(|o| o.flavor == FileFlavor::Normal).map(|o| o.bin_dst().clone()))
+                .flatten();
+            let profile = &unit.profile;
+            let debuginfo = match profile.debuginfo.into_inner() {
+                TomlDebugInfo::None => machine_message::ArtifactDebuginfo::Int(0),
+                TomlDebugInfo::Limited => machine_message::ArtifactDebuginfo::Int(1),
+                TomlDebugInfo::Full => machine_message::ArtifactDebuginfo::Int(2),
+                TomlDebugInfo::LineDirectivesOnly => machine_message::ArtifactDebuginfo::Named("line-directives-only"),
+                TomlDebugInfo::LineTablesOnly => machine_message::ArtifactDebuginfo::Named("line-tables-only"),
+            };
+            messages.push(
+                machine_message::Artifact {
+                    package_id: unit.pkg.package_id().to_spec(),
+                    manifest_path: PathBuf::from(unit.pkg.manifest_path()),
+                    target: &unit.target,
+                    profile: machine_message::ArtifactProfile {
+                        opt_level: profile.opt_level.as_str(),
+                        debuginfo: Some(debuginfo),
+                        debug_assertions: profile.debug_assertions,
+                        overflow_checks: profile.overflow_checks,
+                        test: unit.mode.is_any_test(),
+                    },
+                    features: unit.features.iter().map(|s| s.to_string()).collect(),
+                    filenames,
+                    executable,
+                    fresh: false,
+                }
+                .to_json_string(),
+            );
+        }
+    }
+    messages.push(machine_message::BuildFinished { success }.to_json_string());
+    let mut shell = build_runner.bcx.gctx.shell();
+    for message in messages {
+        writeln!(shell.out(), "{message}")?;
+    }
+    Ok(())
 }

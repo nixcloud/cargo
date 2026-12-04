@@ -215,7 +215,12 @@ impl<'a, 'gctx> BuildRunner<'a, 'gctx> {
         // nix mode: nix builds the units instead of the job queue; the results are collected the same way, from
         // the store (`cargo test` runs them)
         let nix_outputs = if self.bcx.gctx.backend()? == BuildBackend::Nix {
-            match NixBuildRunner::build(&self)? {
+            let built = NixBuildRunner::build(&self);
+            // write-nix-buildsystem (Ok(None)) builds nothing, so it has nothing to report
+            if !matches!(built, Ok(None)) {
+                compiler::nix_build::emit_json_messages(&self, built.is_ok())?;
+            }
+            match built? {
                 Some(outputs) => Some(outputs),
                 // write-nix-buildsystem: nothing was built
                 None => return Ok(self.compilation),
