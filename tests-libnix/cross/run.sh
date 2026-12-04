@@ -19,9 +19,8 @@
 # also in a rustc in PATH). The units build with the toolchain of cargo_build_caller.nix, which adds the rust-std of
 # each --target.
 #
-# The binaries are taken from the unit's store output; where legacy mode puts them (target/<triple>/debug/hello)
-# is checked as well and reported as `xfail` while nix mode links cross outputs to target/debug (see
-# ticket-output-links.md).
+# The binaries are taken from where legacy mode puts them (target/<triple>/debug/hello, hello.wasm for wasm32), links
+# into the store; a cross build must not touch the host binary target/debug/hello.
 #
 # Runs in target/cross-tests, not in /tmp: the nix-daemon can't see GC roots in a private /tmp.
 set -u
@@ -120,17 +119,17 @@ for line in "${targets[@]}"; do
   fi
   [[ $flags == *" xfail "* ]] && fail "$t: build" "builds now, remove xfail"
 
-  # the binary: the unit's store output, whichever link cargo wrote
-  bin=$(readlink -f "$dir/$c/target/debug/$name")
-  # wasm: $out/bin/<name> points at $out/<crate>-<hash>, but the file is <crate>-<hash>.wasm (ticket-output-links.md)
-  [ "$arch" = wasm32 ] && bin=$(ls "$(dirname "$bin")"/"${name//-/_}"-*.wasm 2>/dev/null | head -1)
-  if [ -z "$bin" ] || [ ! -f "$bin" ]; then fail "$t: output" "no binary in the store output"; continue; fi
-  ok "$t: build"
-
-  # where legacy mode has it
+  # the binary where legacy mode has it, target/<triple>/debug/<name> (<name>.wasm for wasm32): a link to the store
   expected="$dir/$c/target/$triple/debug/$name"
   [ "$arch" = wasm32 ] && expected="$expected.wasm"
-  if [ -e "$expected" ]; then ok "$t: $expected"; else xfail "$t: target/$triple/debug/$name* (output links)"; fi
+  if [ ! -e "$expected" ]; then fail "$t: output" "no target/$triple/debug/$name*"; continue; fi
+  bin=$(readlink -f "$expected")
+  ok "$t: build"
+  ok "$t: target/$triple/debug/$(basename "$expected")"
+  # the host binary's link stays the host's: a cross build doesn't write target/debug/<name>
+  if [ -e "$dir/$c/target/debug/$name" ] && [ "$triple" != x86_64-unknown-linux-gnu ]; then
+    fail "$t: target/debug/$name" "a cross build wrote it"
+  fi
 
   info=$(file -L "$bin")
   case $arch in
