@@ -129,10 +129,29 @@
             toolchainSha256 = "sha256-KUm16pHj+cRedf8vxs/Hd2YWxpOrWZ7UOrwhILdSJBU=";
           };
 
+          cargo-libnix-1_99_0_plus_v5 = release {
+            tag = "libnix-1.99.0+v5";
+            buildsystemSha256 = "sha256:0b9i6mwswqmz4004a8nsw54isfqcmzi38282jjfx069v95mjh9v8";
+            srcSha256 = "sha256:1rgin7mfw920bp1a5jxkbsifigphs8y3m8mqlliam0ssjrrcrffr";
+            unit = "cargo-0_100_0-bin-463824861cef8abc";
+            channel = "1.99.0";
+            toolchainSha256 = "sha256-zm3dyIY2T414ZRR3EhLOvptzG6gta4WZUcawzMUWtqI=";
+            wrapRustc = nixLd;
+          };
+
+          cargo-libnix-1_87_0_plus_v8 = release {
+            tag = "libnix-1.87.0+v8";
+            buildsystemSha256 = "sha256:07y5ywbmxffrspc3p12qz323vk9zvpjfqx5hi4rpapxdcja2n5hb";
+            srcSha256 = "sha256:113skn7i017s9sfpr6npzf8zgbrcqgg41sv9qz8h21g7y1k306p4";
+            unit = "cargo-0_88_0-bin-d7e8a77a599efbea";
+            channel = "1.87.0";
+            toolchainSha256 = "sha256-KUm16pHj+cRedf8vxs/Hd2YWxpOrWZ7UOrwhILdSJBU=";
+          };
+
           # the newest release of each line
           lines = {
-            "1.87" = cargo-libnix-1_87_0_plus_v7;
-            "1.99" = cargo-libnix-1_99_0_plus_v4;
+            "1.87" = cargo-libnix-1_87_0_plus_v8;
+            "1.99" = cargo-libnix-1_99_0_plus_v5;
           };
           defaultLine = "1.99";
 
@@ -179,7 +198,7 @@
         {
           packages = {
             # a fixed release
-            inherit cargo-libnix-1_87_0_plus_v4 cargo-libnix-1_99_0_plus_v1 cargo-libnix-1_87_0_plus_v5 cargo-libnix-1_99_0_plus_v2 cargo-libnix-1_99_0_plus_v3 cargo-libnix-1_87_0_plus_v6 cargo-libnix-1_99_0_plus_v4 cargo-libnix-1_87_0_plus_v7;
+            inherit cargo-libnix-1_87_0_plus_v4 cargo-libnix-1_99_0_plus_v1 cargo-libnix-1_87_0_plus_v5 cargo-libnix-1_99_0_plus_v2 cargo-libnix-1_99_0_plus_v3 cargo-libnix-1_87_0_plus_v6 cargo-libnix-1_99_0_plus_v4 cargo-libnix-1_87_0_plus_v7 cargo-libnix-1_99_0_plus_v5 cargo-libnix-1_87_0_plus_v8;
             # the newest release of a line
             cargo-libnix-1_87 = lines."1.87";
             cargo-libnix-1_99 = lines."1.99";
