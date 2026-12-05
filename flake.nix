@@ -39,15 +39,15 @@
           # the releases this branch uses as generators (cargo-libnix-*-via-ifd); for users, master-libnix serves the
           # releases of every line
 
-          ######################## cargo-libnix-1_99_0_plus_v4 ###########################
+          ######################## cargo-libnix-1_99_0_plus_v5 ###########################
 
-          cargo-libnix-1_99_0_plus_v4_src = builtins.fetchTarball {
-            url = "https://github.com/nixcloud/cargo/releases/download/libnix-1.99.0%2Bv4/libnix-1.99.0+v4.tar.bz2";
-            sha256 = "sha256:1ykajfx1k8pydnqhmc0z45idlsg4w34bk8jg1w07wgk7xk47havj";
+          cargo-libnix-1_99_0_plus_v5_src = builtins.fetchTarball {
+            url = "https://github.com/nixcloud/cargo/releases/download/libnix-1.99.0%2Bv5/libnix-1.99.0+v5.tar.bz2";
+            sha256 = "sha256:0b9i6mwswqmz4004a8nsw54isfqcmzi38282jjfx069v95mjh9v8";
           };
-          cargo-libnix-1_99_0_plus_v4 = (import (cargo-libnix-1_99_0_plus_v4_src + "/derivations/default.nix"){
+          cargo-libnix-1_99_0_plus_v5 = (import (cargo-libnix-1_99_0_plus_v5_src + "/derivations/default.nix"){
             inherit project_root pkgs;
-            external_crate_dependencies = import (cargo-libnix-1_99_0_plus_v4_src + "/Cargo.dependencies.nix") { inherit pkgs; };
+            external_crate_dependencies = import (cargo-libnix-1_99_0_plus_v5_src + "/Cargo.dependencies.nix") { inherit pkgs; };
             # rustc >= 1.90 links with its own lld otherwise, past nix's ld wrapper: no rpath (libssl.so.3 not found)
             rustc = rustc_1_99_nix_ld;
             cargo = cargo_1_99_vanilla_pin;
@@ -62,9 +62,9 @@
           # src -> generated nix build system (IFD) -> cargo binary
           #
           # The generator is a cargo (libnix) release, run with the rustc of its line (cargo needs `rustc -vV`; nix mode
-          # builds with the toolchain the generated cargo_build_caller.nix pins itself). libnix-1.99.0+v4 pins rustc
+          # builds with the toolchain the generated cargo_build_caller.nix pins itself). libnix-1.99.0+v5 pins rustc
           # 1.99.0, wrapped without rustc's own lld.
-          buildCargoBin = { src, generator ? cargo-libnix-1_99_0_plus_v4, rustc ? rustc_1_99_nix_ld }:
+          buildCargoBin = { src, generator ? cargo-libnix-1_99_0_plus_v5, rustc ? rustc_1_99_nix_ld }:
             let
               lock = builtins.fromTOML (builtins.readFile "${src}/Cargo.lock");
               crateTarballs = map (p: pkgs.fetchurl {
@@ -101,23 +101,23 @@
             inherit rustc_1_99_vanilla_pin;
             inherit cargo_1_99_vanilla_pin;
             inherit rustc_1_99_nix_ld;
-            inherit cargo-libnix-1_99_0_plus_v4;
+            inherit cargo-libnix-1_99_0_plus_v5;
             inherit cargo-libnix-git-head-via-ifd;
 
             default = pkgs.symlinkJoin {
-              name = "cargo-libnix-1_99_0_plus_v4-with-rustc";
+              name = "cargo-libnix-1_99_0_plus_v5-with-rustc";
               paths = [
-                cargo-libnix-1_99_0_plus_v4
+                cargo-libnix-1_99_0_plus_v5
                 rustc_1_99_vanilla_pin
               ];
             };
           };
           devShells.default = mkShell {
             buildInputs = [
-              # rust toolchain: this branch needs rustc 1.99 (rust-version), driven by the cargo-libnix-1.99.0+v4
+              # rust toolchain: this branch needs rustc 1.99 (rust-version), driven by the cargo-libnix-1.99.0+v5
               # release; nix mode pins its own rustc, so building this repository itself needs CARGO_BACKEND=legacy
               rustc_1_99_vanilla_pin
-              cargo-libnix-1_99_0_plus_v4
+              cargo-libnix-1_99_0_plus_v5
               # for the legacy backend: openssl-sys
               openssl
               pkg-config
